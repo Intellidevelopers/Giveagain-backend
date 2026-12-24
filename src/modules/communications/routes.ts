@@ -1,0 +1,80 @@
+import type { Route } from "../../core/routes";
+export const communicationsRoutes: Route[] = [
+  {
+    method: "GET",
+    path: "/conversations",
+    action: "conversations",
+    access: "member",
+  },
+  {
+    method: "POST",
+    path: "/conversations",
+    action: "conversation",
+    access: "member",
+  },
+  {
+    method: "GET",
+    path: "/conversations/:conversationId",
+    action: "request",
+    access: "member",
+  },
+  {
+    method: "GET",
+    path: "/conversations/:conversationId/messages",
+    action: "messages",
+    access: "member",
+  },
+  {
+    method: "POST",
+    path: "/conversations/:conversationId/messages",
+    action: "message",
+    access: "member",
+  },
+  {
+    method: "PATCH",
+    path: "/conversations/:conversationId/read",
+    action: "seen",
+    access: "member",
+  },
+  {
+    method: "POST",
+    path: "/conversations/:conversationId/block",
+    action: "block",
+    access: "member",
+  },
+  {
+    method: "GET",
+    path: "/notifications",
+    action: "notifications",
+    access: "member",
+  },
+  {
+    method: "GET",
+    path: "/notifications/unread-count",
+    action: "unread",
+    access: "member",
+  },
+  {
+    method: "PATCH",
+    path: "/notifications/:notificationId/read",
+    action: "read",
+    access: "member",
+  },
+  {
+    method: "PATCH",
+    path: "/notifications/read-all",
+    action: "read",
+    access: "member",
+  },
+  {
+    method: "DELETE",
+    path: "/notifications/:notificationId",
+    action: "dismiss",
+    access: "member",
+  },
+  { method: "POST", path: "/reports", action: "report", access: "member" },
+  { method: "GET", path: "/workspace", action: "workspace", access: "public" },
+  { method: "POST", path: "/contact", action: "contact", access: "public" },
+  { method: "POST", path: "/subscribe", action: "contact", access: "public" },
+  { method: "POST", path: "/uploads", action: "upload", access: "member" },
+];

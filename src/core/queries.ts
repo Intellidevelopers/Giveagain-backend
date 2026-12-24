@@ -1,0 +1,300 @@
+import { Context, Row, check, pick, safe, profile } from "./contracts";
+import { users, sessions, teams } from "../modules/accounts/models";
+import {
+  items,
+  campaigns,
+  needs,
+  saved,
+  updates,
+} from "../modules/catalog/models";
+import {
+  notifications,
+  messages,
+  contacts,
+} from "../modules/communications/models";
+import { reviews, requests, collections } from "../modules/exchanges/models";
+import { participant } from "../modules/exchanges/service";
+import {
+  audits,
+  categories,
+  reports,
+  settings,
+  content,
+} from "../modules/admin/models";
+import { Query, Repo } from "./repository";
+const publicUser = (u: Row) =>
+  pick(
+    u,
+    "id slug role verified name photo " +
+      (u.privacy === "Limited" ? "" : profile),
+  );
+const visible = (r: Row) => {
+  const row = { ...r };
+  delete row.internal;
+  return row;
+};
+async function sessionList({ sid, me }: Context) {
+  return (
+    await sessions.list({ owner: me.id, expires: { $gt: new Date() } })
+  ).map((s) => ({
+    ...pick(s, "id owner kind date device"),
+    current: s.id === sid ? "yes" : "",
+  }));
+}
+const published = { status: "Published" };
+const available = { status: { $in: ["Available", "Completed", "Reserved"] } };
+async function workspace(ctx: Context, q: Row) {
+  const { me } = ctx,
+    uid = me.id,
+    admin = me.role === "admin",
+    owner = { owner: uid };
+  if (q.view === "auth") return { me: safe(me), rows: [], people: [] };
+  const [people, related] = await Promise.all([
+    users.list(admin ? {} : { status: "Active", ready: "yes" }),
+    uid ? requests.list(admin ? {} : { $or: [owner, { donor: uid }] }) : [],
+  ]);
+  const active = people.map((x) => x.id);
+  const catalog = admin
+    ? {}
+    : {
+        $or: [
+          { ...available, owner: { $in: active } },
+          ...(uid
+            ? [owner, { id: { $in: related.map((x) => x.parent) } }]
+            : []),
+        ],
+      };
+  const publicFilter = admin ? {} : published;
+  const parts: Promise<Row[]>[] = [
+    items.list(catalog),
+    needs.list(catalog),
+    campaigns.list(catalog),
+    reviews.list(publicFilter),
+    categories.list(publicFilter),
+    content.list(publicFilter),
+  ];
+  if (uid) {
+    parts.push(
+      teams.list({ $or: [owner, { target: uid }] }),
+      saved.list(owner),
+      notifications.list(owner, 150),
+      sessionList(ctx),
+    );
+    const ids = related
+      .filter((r) => [r.owner, r.donor].includes(uid))
+      .map((r) => r.id);
+    if (ids.length) {
+      const activeId = ids.includes(q.thread) ? q.thread : "";
+      const other = ids.filter((id) => id !== activeId);
+      if (activeId) parts.push(messages.list({ parent: activeId }, 31));
+      parts.push(
+        messages.latestByParent(other),
+        messages.list({
+          parent: { $in: other },
+          owner: { $ne: uid },
+          read: { $ne: "yes" },
+        }),
+      );
+    }
+  }
+  if (admin)
+    parts.push(
+      reports.list(),
+      contacts.list(),
+      audits.list({}, 250),
+      settings.list(),
+    );
+  const rows = [...related, ...(await Promise.all(parts)).flat()].sort((a, b) =>
+    b.date.localeCompare(a.date),
+  );
+  return {
+    me: safe(me),
+    people: people.map(admin ? safe : publicUser),
+    rows: [
+      ...new Map(
+        (admin ? rows : rows.map(visible)).map((row) => [row.id, row]),
+      ).values(),
+    ],
+  };
+}
+export async function read(
+  ctx: Context,
+  a: string,
+  id: string,
+  q: Row,
+  admin: boolean,
+) {
+  const { me } = ctx,
+    uid = me.id,
+    owner = { owner: uid },
+    page = Math.min(100000, Math.max(1, Math.floor(+q.page || 1))),
+    limit = Math.max(1, Math.min(100, Math.floor(+q.limit || 30)));
+  async function many(
+    repo: Repo,
+    filter: Query = {},
+    map: (r: Row) => Row = admin ? (r) => r : visible,
+  ) {
+    const [total, rows] = await Promise.all([
+      repo.count(filter),
+      repo.list(filter, limit, (page - 1) * limit),
+    ]);
+    return {
+      data: rows.map(map),
+      pagination: { page, limit, total, pages: Math.ceil(total / limit) },
+    };
+  }
+  switch (a) {
+    case "workspace":
+      return workspace(ctx, q);
+    case "me":
+    case "onboarding":
+      return safe(me);
+    case "sessions":
+      return sessionList(ctx);
+    case "public": {
+      const u = await users.one({
+        $or: [{ id }, { slug: id }],
+        status: "Active",
+        ready: "yes",
+      });
+      check(u.id, "Member not found", 404);
+      return publicUser(u);
+    }
+    case "users":
+      return many(users, {}, safe);
+    case "organizations":
+      return many(
+        users,
+        admin
+          ? { role: "organization" }
+          : { role: "organization", status: "Active", ready: "yes" },
+        admin ? safe : publicUser,
+      );
+    case "user":
+    case "verification":
+      return safe(await users.get(id));
+    case "verifications":
+      return many(
+        users,
+        { role: "organization", verified: { $exists: true } },
+        safe,
+      );
+    case "team":
+      return many(teams, owner);
+    case "categories":
+      return many(categories, admin ? {} : published);
+    case "category": {
+      const row = await categories.one({
+        ...published,
+        $or: [{ id }, { title: id }, { slug: id }],
+      });
+      check(row.id, "Category not found", 404);
+      return visible(row);
+    }
+    case "ownItems":
+      return many(items, owner);
+    case "items":
+    case "featured":
+    case "needs":
+    case "campaigns": {
+      const repo =
+        a === "needs" ? needs : a === "campaigns" ? campaigns : items;
+      const filter: Query = admin
+        ? {}
+        : {
+            status: "Available",
+            owner: {
+              $in: await users.ids({ status: "Active", ready: "yes" }),
+            },
+          };
+      Object.assign(filter, pick(q, "category city state condition"));
+      if (a === "featured") filter.featured = "Yes";
+      if (q.search)
+        filter.title = {
+          $regex: q.search.slice(0, 80).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+          $options: "i",
+        };
+      return many(repo, filter);
+    }
+    case "item":
+    case "need":
+    case "campaign": {
+      const r = await (
+        a === "need" ? needs : a === "campaign" ? campaigns : items
+      ).get(id);
+      check(
+        uid === r.owner ||
+          (["Available", "Reserved", "Completed"].includes(r.status) &&
+            (await users.get(r.owner)).status === "Active"),
+      );
+      return visible(r);
+    }
+    case "updates":
+      return many(updates, { parent: id });
+    case "saved":
+      return many(saved, owner);
+    case "sent":
+      return many(requests, owner);
+    case "received":
+      return many(requests, { donor: uid });
+    case "incoming":
+      return many(requests, { parent: id, donor: uid });
+    case "requests":
+      return many(requests);
+    case "request":
+      return visible(await participant(uid, id));
+    case "collection":
+      await participant(uid, id);
+      return collections.get(id);
+    case "conversations":
+      return many(requests, { $or: [owner, { donor: uid }] });
+    case "messages":
+      await participant(uid, id);
+      return many(messages, {
+        parent: id,
+        ...(q.before ? { date: { $lt: q.before } } : {}),
+      });
+    case "notifications":
+      return many(notifications, owner);
+    case "unread":
+      return {
+        count: await notifications.count({ ...owner, read: { $ne: "yes" } }),
+      };
+    case "reviews":
+      return many(reviews, admin ? {} : { ...published, target: id });
+    case "reports":
+      return many(reports);
+    case "report":
+      return reports.get(id);
+    case "audits":
+      return many(audits);
+    case "settings":
+      return many(settings);
+    case "dashboard":
+    case "activity":
+    case "impact": {
+      const f = admin ? {} : owner,
+        scope = admin ? {} : { $or: [owner, { donor: uid }] };
+      const [donations, handovers, received, open] = await Promise.all([
+        items.count(f),
+        requests.count({ ...scope, status: "Completed" }),
+        requests.count(scope),
+        items.count({ ...f, status: "Available" }),
+      ]);
+      return {
+        donations,
+        handovers,
+        requests: received,
+        available: open,
+        ...(admin
+          ? {
+              users: await users.count(),
+              reports: await reports.count({ status: "Open" }),
+            }
+          : {}),
+      };
+    }
+    default:
+      throw Error("Unknown query");
+  }
+}
