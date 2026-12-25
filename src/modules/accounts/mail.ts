@@ -14,7 +14,12 @@ async function deliver({ to, code, intent }: Mail) {
       : "Verify your GiveAgain email";
   const text = "Your GiveAgain code is " + code + ". It expires in 15 minutes.";
   if (transport) {
-    await transport.sendMail({ from: cfg.EMAIL_FROM, to, subject, text });
+    await transport.sendMail({
+      from: "GiveAgain <" + providers.smtp!.auth.user + ">",
+      to,
+      subject,
+      text,
+    });
     return;
   }
   if (cfg.NODE_ENV === "test") {

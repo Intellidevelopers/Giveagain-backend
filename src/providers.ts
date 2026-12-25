@@ -27,11 +27,6 @@ function number(
     throw Error("Invalid " + name);
   return n;
 }
-function flag(value: string | undefined, fallback: boolean, name: string) {
-  if (!value) return fallback;
-  if (value !== "true" && value !== "false") throw Error("Invalid " + name);
-  return value === "true";
-}
 function address(raw: string, schemes: string[], key: string) {
   try {
     const u = new URL(raw);
@@ -51,66 +46,36 @@ function decode(value: string, key: string) {
 export function settings(e: Env) {
   const production = e.NODE_ENV === "production";
   let redis: RedisSettings | null = null;
-  if (e.REDIS_URL || e.REDIS_HOST || e.REDIS_PASSWORD || e.REDIS_USERNAME) {
-    const u = e.REDIS_URL
-      ? address(e.REDIS_URL, ["redis:", "rediss:"], "REDIS_URL")
-      : null;
-    const host = u?.hostname || required(e.REDIS_HOST, "REDIS_HOST");
-    const tls = u
-      ? u.protocol === "rediss:"
-      : flag(e.REDIS_TLS, false, "REDIS_TLS");
+  if (e.REDIS_URL) {
+    const u = address(e.REDIS_URL, ["redis:", "rediss:"], "REDIS_URL");
+    if (u.hash || u.search || !/^\/?\d*$/.test(u.pathname))
+      throw Error("Invalid REDIS_URL");
+    const host = u.hostname.replace(/^\[|\]$/g, "");
     redis = {
       host,
-      port: number(u ? u.port : e.REDIS_PORT, 6379, "REDIS_PORT"),
-      username: u
-        ? decode(u.username, "REDIS_URL") || undefined
-        : e.REDIS_USERNAME || undefined,
-      password: u
-        ? decode(u.password, "REDIS_URL") || undefined
-        : e.REDIS_PASSWORD || undefined,
-      db: number(u ? u.pathname.slice(1) : e.REDIS_DB, 0, "REDIS_DB", 0),
-      ...(tls ? { tls: { servername: host } } : {}),
+      port: number(u.port, 6379, "REDIS_URL"),
+      username: decode(u.username, "REDIS_URL") || undefined,
+      password: decode(u.password, "REDIS_URL") || undefined,
+      db: number(u.pathname.slice(1), 0, "REDIS_URL", 0),
+      ...(u.protocol === "rediss:" ? { tls: { servername: host } } : {}),
       connectTimeout: 8000,
     };
   }
   let smtp = null;
-  if (
-    e.SMTP_URL ||
-    e.SMTP_HOST ||
-    e.SMTP_USER ||
-    e.SMTP_PASSWORD ||
-    e.EMAIL_FROM
-  ) {
-    const u = e.SMTP_URL
-      ? address(e.SMTP_URL, ["smtp:", "smtps:"], "SMTP_URL")
-      : null;
-    const host = u?.hostname || required(e.SMTP_HOST, "SMTP_HOST");
-    const port = number(
-      u ? u.port : e.SMTP_PORT,
-      u?.protocol === "smtps:" ? 465 : 587,
-      "SMTP_PORT",
+  if (e.GMAIL_EMAIL || e.GMAIL_APP_PASSWORD) {
+    const user = required(e.GMAIL_EMAIL, "GMAIL_EMAIL").trim();
+    if (!z.email().safeParse(user).success) throw Error("Invalid GMAIL_EMAIL");
+    const pass = required(e.GMAIL_APP_PASSWORD, "GMAIL_APP_PASSWORD").replace(
+      /\s/g,
+      "",
     );
-    const secure = u
-      ? u.protocol === "smtps:"
-      : flag(e.SMTP_SECURE, port === 465, "SMTP_SECURE");
-    const user = u ? decode(u.username, "SMTP_URL") : e.SMTP_USER;
-    const pass = u ? decode(u.password, "SMTP_URL") : e.SMTP_PASSWORD;
-    if (Boolean(user) !== Boolean(pass))
-      throw Error("Set both SMTP_USER and SMTP_PASSWORD");
-    const from = required(e.EMAIL_FROM, "EMAIL_FROM");
-    if (
-      /[\r\n]/.test(from) ||
-      !z.email().safeParse(from.match(/<([^>]+)>$/)?.[1] || from).success
-    )
-      throw Error("Invalid EMAIL_FROM");
+    if (!/^[a-zA-Z0-9]{16}$/.test(pass))
+      throw Error("Use a 16-character GMAIL_APP_PASSWORD");
     smtp = {
-      host,
-      port,
-      secure,
-      requireTLS:
-        !secure &&
-        (production || flag(e.SMTP_REQUIRE_TLS, true, "SMTP_REQUIRE_TLS")),
-      auth: user && pass ? { user, pass } : undefined,
+      host: "smtp.gmail.com",
+      port: 465,
+      secure: true,
+      auth: { user, pass },
       connectionTimeout: 8000,
       greetingTimeout: 8000,
       socketTimeout: 15000,

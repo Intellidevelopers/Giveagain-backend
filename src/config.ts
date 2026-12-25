@@ -14,8 +14,6 @@ const schema = z.object({
     .string()
     .transform((v) => v.split(",").map((s) => new URL(s).origin)),
   REDIS_URL: z.string().optional(),
-  SMTP_URL: z.string().optional(),
-  EMAIL_FROM: z.string().optional(),
   CLOUDINARY_URL: z.string().optional(),
   LOG_LEVEL: z.string().default("info"),
 });

@@ -4,9 +4,9 @@
   "description": "",
   "main": "dist/server.js",
   "scripts": {
-    "dev": "tsx src/server.ts",
+    "dev": "node --import tsx src/development.ts",
     "build": "tsc",
-    "start": "node dist/server.js",
+    "start": "node dist/production.js",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
     "test": "vitest run",
@@ -15,7 +15,10 @@
     "admin": "tsx scripts/admin.ts",
     "docs": "node scripts/openapi.cjs",
     "pretest": "npm run build",
-    "providers:check": "tsx scripts/check-providers.ts"
+    "providers:check": "tsx scripts/check-providers.ts",
+    "redis:local": "node scripts/local-redis.cjs",
+    "test:modes": "node scripts/smoke-local.cjs",
+    "test:wiring": "node --import tsx scripts/check-web.cjs"
   },
   "keywords": [],
   "author": "",

@@ -3,13 +3,8 @@ const mongoose = require("mongoose");
 const name = "giveagain_test_" + crypto.randomUUID().replaceAll("-", "");
 Object.assign(process.env, {
   NODE_ENV: "test",
-  REDIS_HOST: "",
-  REDIS_USERNAME: "",
-  REDIS_PASSWORD: "",
-  SMTP_HOST: "",
-  SMTP_USER: "",
-  SMTP_PASSWORD: "",
-  EMAIL_FROM: "",
+  GMAIL_EMAIL: "",
+  GMAIL_APP_PASSWORD: "",
   STORAGE_PROVIDER: "local",
   FRONTEND_URL: process.env.TEST_WEB_ORIGIN || "http://127.0.0.1:3124",
   JWT_SECRET: crypto.randomBytes(48).toString("hex"),
@@ -17,7 +12,6 @@ Object.assign(process.env, {
   MONGODB_URI: "mongodb://127.0.0.1:27124/" + name + "?replicaSet=giveagain",
   REDIS_URL: "",
   CLOUDINARY_URL: "",
-  SMTP_URL: "",
 });
 const { connect } = require("../dist/database");
 const { testInbox } = require("../dist/modules/accounts/mail");

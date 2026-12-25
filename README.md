@@ -12,10 +12,10 @@ One Express process serves REST, Socket.IO and an optional BullMQ email worker. 
 
 ## Provider setup
 
-Configure only the backend .env. For each service choose its URL or its individual fields. A URL takes precedence. Quote values containing # or surrounding spaces. Percent-encode reserved characters in URL credentials only. Restart the API after changes.
+Configure only the backend .env. Cloudinary accepts a URL or separate fields. Quote values containing # or surrounding spaces. Percent-encode reserved characters in URL credentials only. Restart the API after changes.
 
-- Redis uses REDIS_HOST, REDIS_PORT, REDIS_USERNAME, REDIS_PASSWORD, REDIS_DB and REDIS_TLS. Set REDIS_TLS=true for encrypted connections. The alternative REDIS_URL accepts redis:// or rediss:// using the TCP endpoint. BullMQ needs a persistent Redis service with no eviction.
-- Email uses SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD and EMAIL_FROM. Enter a verified sender such as GiveAgain <team@example.org>. Use SMTP_SECURE=false and SMTP_REQUIRE_TLS=true for port 587, or SMTP_SECURE=true for port 465. The alternative SMTP_URL accepts smtp:// or smtps:// and still requires EMAIL_FROM.
+- Set REDIS_URL to a redis:// or rediss:// TCP endpoint with persistence and no eviction. For local testing run npm run redis:local before the API with a redis:// URL using 127.0.0.1 port 6412 and a random 64-character lowercase hex password. Set REDIS_BINARY to the absolute redis-server path if the local Windows build is unavailable.
+- Set GMAIL_EMAIL to the sender address and GMAIL_APP_PASSWORD to a 16-character [Google app password](https://myaccount.google.com/apppasswords) with two-step verification enabled. GiveAgain connects to smtp.gmail.com over TLS on port 465.
 - Cloudinary uses CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET, or CLOUDINARY_URL. STORAGE_PROVIDER=auto switches new uploads when credentials are populated. Set cloudinary to require credentials, or local for development only. Existing disk assets still need var/media. Back up both asset metadata and the files.
 - Run `npm run providers:check` from the backend folder to check Redis PING, SMTP verification and Cloudinary API ping. The command exits nonzero for missing services or failed connections. It does not send mail, enqueue jobs or upload files. For a live acceptance check, register a new test account on the website, verify the delivered email, upload an item photo and confirm the public listing renders it. Verify that anonymous requests to private documents are denied.
 
@@ -48,7 +48,7 @@ An available donation can be paused, resumed or withdrawn. A pending request can
 
 A signed-in Socket.IO connection joins its user room. Conversation ids are request ids. Clients can send conversation:join, conversation:leave, typing:start, typing:stop, message:send and message:read with conversationId. Message submissions accept text, image and clientId. The server emits refresh, message:new, message:sent, message:read, conversation:updated, typing:update, notification:new and socket:error. REST mutations publish changes only after commit. The website uses REST for message submission and socket events for updates.
 
-The mail queue uses REDIS_URL when present. BullMQ retries delivery four times with exponential backoff and skips expired codes. SMTP_URL and EMAIL_FROM control Nodemailer. Configure Redis authentication, encryption and a no-eviction policy. The maintenance worker runs every five minutes when Redis is enabled. It expires listings after their UTC closing date, skips assigned donations with open handovers, sends reminders for scheduled collections due in the next day and clears expired verification challenges. Photos are processed synchronously. No scheduled cleanup of local development uploads is performed. Run a single API instance until a shared socket adapter and distributed rate limiter are configured.
+The mail queue uses REDIS_URL when present. BullMQ retries delivery four times with exponential backoff and skips expired codes. GMAIL_EMAIL and GMAIL_APP_PASSWORD control Nodemailer. Configure Redis authentication, encryption and a no-eviction policy. The maintenance worker runs every five minutes when Redis is enabled. It expires listings after their UTC closing date, skips assigned donations with open handovers, sends reminders for scheduled collections due in the next day and clears expired verification challenges. Photos are processed synchronously. No scheduled cleanup of local development uploads is performed. Run a single API instance until a shared socket adapter and distributed rate limiter are configured.
 
 ## Tests and operations
 
@@ -58,8 +58,12 @@ The offline importer is invoked with `npm run migrate -- path/to/legacy-file` ag
 
 ## Linux deployment
 
-Use an unprivileged service account, a private authenticated replica set or Atlas with network restrictions, TLS Redis, a dedicated SMTP sender, and Cloudinary. Provide NODE_ENV=production, PORT, FRONTEND_URL as a comma-separated list of HTTPS origins, MONGODB_URI, JWT_SECRET, REFRESH_SECRET, REDIS_URL, SMTP_URL, EMAIL_FROM and CLOUDINARY_URL (or equivalent fields above) through a secret manager or a mode-600 environment file. Never deploy the development environment file or var/legacy.
+Use an unprivileged service account, a private authenticated replica set or Atlas with network restrictions, TLS Redis, a dedicated SMTP sender, and Cloudinary. Provide NODE_ENV=production, PORT, FRONTEND_URL as a comma-separated list of HTTPS origins, MONGODB_URI, JWT_SECRET, REFRESH_SECRET, REDIS_URL, GMAIL_EMAIL, GMAIL_APP_PASSWORD and CLOUDINARY_URL (or equivalent fields above) through a secret manager or a mode-600 environment file. Never deploy the development environment file or var/legacy.
 
 Run `npm ci`, `npm run build` and `npm start` from the project root. Alternatively use `pm2 start deploy/ecosystem.config.cjs`, `pm2 save` and configure startup for the service account. Run the built web app separately on port 3124. Adapt deploy/nginx.conf to the domain and certificate paths, check with `nginx -t`, then reload. Permit external traffic only through the HTTPS proxy. The backend listens on loopback.
 
 Monitor /health and /ready, PM2 restarts, HTTP errors, database latency, queue failure logs and disk usage. Use journald retention or pm2-logrotate. Enable encrypted daily snapshots and point-in-time restores. Store backups separately, protect private assets, and regularly test restoration into an isolated environment. Production provider connections and public deployment require separate verification.
+
+## Local integration tests
+
+Run npm run test:wiring with the sibling Giveagain frontend installed. Run npm run build and npm run test:modes with local MongoDB on port 27124 and dedicated empty local Redis databases 13 and 14. The smoke tests start temporary development and production servers with isolated data and synthetic provider credentials. They check routing and selected authenticated workflows without contacting Gmail or Cloudinary.
