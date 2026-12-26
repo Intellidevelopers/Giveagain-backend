@@ -1,3 +1,4 @@
+import { report as trafficReport } from "../modules/traffic/service";
 import { audience, privateOffer } from "../modules/exchanges/offers";
 import { offers } from "../modules/exchanges/models";
 import { access } from "../modules/admin/access";
@@ -136,7 +137,7 @@ export async function read(
     map: (r: Row) => Row = admin ? (r) => r : visible,
   ) {
     if (admin) {
-      if(q.recordId)filter.id=q.recordId;
+      if (q.recordId) filter.id = q.recordId;
       if (q.status)
         filter[a === "verifications" ? "verified" : "status"] = q.status;
       if (q.search) {
@@ -161,22 +162,35 @@ export async function read(
       repo.count(filter),
       repo.list(filter, limit, (page - 1) * limit),
     ]);
-    const data=rows.map(map);
-    if(admin && data.length && repo!==users){
-      const ids=[...new Set(data.flatMap(r=>[r.owner,r.donor,r.target]).filter(Boolean))];
-      const parents=data.map(r=>r.parent).filter(Boolean);
-      const [accounts,related]=await Promise.all([
-        ids.length?users.list({id:{$in:ids}}):[],
-        parents.length&&repo===requests?items.list({id:{$in:parents}}):[]
+    const data = rows.map(map);
+    if (admin && data.length && repo !== users) {
+      const ids = [
+        ...new Set(
+          data.flatMap((r) => [r.owner, r.donor, r.target]).filter(Boolean),
+        ),
+      ];
+      const parents = data.map((r) => r.parent).filter(Boolean);
+      const [accounts, related] = await Promise.all([
+        ids.length ? users.list({ id: { $in: ids } }) : [],
+        parents.length && repo === requests
+          ? items.list({ id: { $in: parents } })
+          : [],
       ]);
-      const people=new Map(accounts.map(u=>[u.id,u]));
-      const listings=new Map(related.map(item=>[item.id,item]));
-      for(const row of data){
-        const author=people.get(row.owner),item=listings.get(row.parent);
-        if(author){row.authorName=author.name||"Member";row.authorPhoto=author.photo||""}
-        if(row.donor)row.donorName=people.get(row.donor)?.name||"";
-        if(row.target)row.recipientName=people.get(row.target)?.name||"";
-        if(item){row.itemTitle=item.title;row.itemImage=item.images?.split("|")[0]||""}
+      const people = new Map(accounts.map((u) => [u.id, u]));
+      const listings = new Map(related.map((item) => [item.id, item]));
+      for (const row of data) {
+        const author = people.get(row.owner),
+          item = listings.get(row.parent);
+        if (author) {
+          row.authorName = author.name || "Member";
+          row.authorPhoto = author.photo || "";
+        }
+        if (row.donor) row.donorName = people.get(row.donor)?.name || "";
+        if (row.target) row.recipientName = people.get(row.target)?.name || "";
+        if (item) {
+          row.itemTitle = item.title;
+          row.itemImage = item.images?.split("|")[0] || "";
+        }
       }
     }
     return {
@@ -321,6 +335,8 @@ export async function read(
       return many(audits);
     case "settings":
       return many(settings);
+    case "traffic":
+      return trafficReport(q.days);
     case "dashboard":
     case "activity":
     case "impact": {

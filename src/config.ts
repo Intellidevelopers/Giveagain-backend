@@ -8,6 +8,7 @@ const schema = z.object({
     .default("development"),
   PORT: z.coerce.number().int().default(4124),
   MONGODB_URI: z.string().regex(/^mongodb(\+srv)?:\/\//),
+  TRAFFIC_PROXY_SECRET: z.string().min(48).optional(),
   JWT_SECRET: z.string().min(48),
   REFRESH_SECRET: z.string().min(48),
   FRONTEND_URL: z

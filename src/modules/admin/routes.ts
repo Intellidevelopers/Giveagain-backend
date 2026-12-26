@@ -1,5 +1,6 @@
 import type { Route } from "../../core/routes";
 export const adminRoutes: Route[] = [
+  { method: "GET", path: "/admin/traffic", action: "traffic", access: "admin" },
   {
     method: "GET",
     path: "/admin/session",

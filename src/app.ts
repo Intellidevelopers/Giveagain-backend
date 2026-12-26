@@ -1,3 +1,4 @@
+import {visit} from "./modules/traffic/service";
 import { randomUUID } from "node:crypto";
 import express, { ErrorRequestHandler } from "express";
 import helmet from "helmet";
@@ -91,6 +92,7 @@ export function createApp(emit: Emit) {
     authLimit,
   );
   api.use(express.json({ limit: "10mb", strict: true }));
+  api.post("/traffic", visit);
   for (const route of routes)
     api[route.method.toLowerCase() as "get" | "post" | "patch" | "delete"](
       route.path,

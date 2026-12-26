@@ -1,3 +1,4 @@
+import {traffic} from "./modules/traffic/service";
 import mongoose from "mongoose";
 import { cfg } from "./config";
 import * as accounts from "./modules/accounts/models";
@@ -22,5 +23,6 @@ export async function connect() {
   const hello = await mongoose.connection.db!.admin().command({ hello: 1 });
   if (!hello.setName && hello.msg !== "isdbgrid")
     throw Error("MongoDB replica set required");
+  await traffic.init();
   await Promise.all(repositories.map((repo) => repo.init()));
 }

@@ -41,7 +41,7 @@ export function access(role: string) {
     role: r,
     reads:
       r === "super_admin"
-        ? [...reads, "users", "user", "audits", "settings", "pages"]
+        ? [...reads, "traffic", "users", "user", "audits", "settings", "pages"]
         : reads,
     writes:
       r === "super_admin"
