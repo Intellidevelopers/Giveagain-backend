@@ -24,13 +24,24 @@ export const communicationCommands: Record<string, Command> = {
       });
       if (old.id) return { id: old.id };
     }
+    const recent = await messages.count({
+      parent: r.id,
+      owner: me.id,
+      date: { $gte: new Date(Date.now() - 300000).toISOString() },
+    });
     const data = await messages.add(me.id, {
       ...pick(b, "text image clientId"),
       parent: r.id,
     });
     for (const to of [me.id, other])
       ctx.events.push({ to, name: "message:new", data });
-    await notify(ctx, other, "Message from " + me.name, "/messages/" + r.id);
+    await notify(
+      ctx,
+      other,
+      "Message from " + me.name,
+      "/messages/" + r.id,
+      recent ? false : "message",
+    );
     return { id: data.id };
   },
   async seen(ctx, b) {
@@ -42,6 +53,7 @@ export const communicationCommands: Record<string, Command> = {
     );
     ctx.events.push(
       { to: other, name: "message:read", data: { id: r.id } },
+      { to: ctx.me.id, name: "message:seen", data: { id: r.id } },
       { to: other, name: "refresh", data: {} },
     );
     return success;
@@ -55,15 +67,21 @@ export const communicationCommands: Record<string, Command> = {
     await users.update(me.id, { blocked: [...set].join(",") });
     return success;
   },
-  async read({ me }, b) {
+  async read({ me, events }, b) {
     await notifications.bulk(
       { owner: me.id, ...(b.id ? { id: b.id } : {}) },
       { read: "yes" },
     );
+    events.push({
+      to: me.id,
+      name: "notification:read",
+      data: { id: b.id || "" },
+    });
     return success;
   },
-  async dismiss({ me }, b) {
+  async dismiss({ me, events }, b) {
     await notifications.remove({ owner: me.id, id: b.id });
+    events.push({ to: me.id, name: "refresh", data: {} });
     return success;
   },
   async contact(_, b) {

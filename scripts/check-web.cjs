@@ -23,7 +23,7 @@ global.fetch = async (url, options) => {
 async function main() {
   verify("GET", "/workspace");
   verify("GET", "/conversations/example/messages");
-  for (const action of "register login logout forgot reset verify resend password revoke profile delete deactivate contact subscribe save request accept decline cancel handover review report message seen block read invite team respond content setting category moderate".split(
+  for (const action of "register login logout forgot reset verify resend password revoke profile delete deactivate contact subscribe save request accept decline cancel handover review report message seen block read invite team respond offer acceptOffer declineOffer withdrawOffer".split(
     " ",
   ))
     await command(action, { id: "example" });
@@ -34,7 +34,7 @@ async function main() {
   }
   await command("register", { role: "organization" });
   await command("read", {});
-  await command("category", {});
+  verify("GET","/offers");verify("GET","/offers/example");
   await command("profile", { step: "1" });
   await command("profile", { ready: "yes" });
   await command("team", { id: "example", permission: "Viewer" });

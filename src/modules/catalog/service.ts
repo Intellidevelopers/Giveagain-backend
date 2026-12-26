@@ -2,7 +2,7 @@ import { Command, check, pick, success } from "../../core/contracts";
 import { Repo } from "../../core/repository";
 import { manages } from "../accounts/service";
 import { users } from "../accounts/models";
-import { notify } from "../communications/notify";
+
 import { items, needs, campaigns, updates, saved } from "./models";
 import { requests } from "../exchanges/models";
 function publish(repo: Repo): Command {
@@ -52,6 +52,15 @@ function publish(repo: Repo): Command {
         "Invalid campaign goal",
         400,
       );
+    if (repo !== items) {
+      if (repo === needs) fields.fulfilled = existing?.fulfilled || "0";
+      check(
+        Number(repo === needs ? fields.quantity : fields.required) >=
+          Number(fields.fulfilled || 0) + Number(existing?.reservedOffers || 0),
+        "Goal is below the committed quantity",
+        409,
+      );
+    }
     if (existing) {
       check(
         +fields.quantity > +existing.allocated,
@@ -63,25 +72,10 @@ function publish(repo: Repo): Command {
     }
     const row = await repo.add(me.id, {
       ...fields,
-      cause: b.cause || "",
+
       allocated: "0",
       status: "Available",
     });
-    if (b.cause) {
-      const cause = await needs.one({ id: b.cause });
-      const target = cause.id ? cause : await campaigns.get(b.cause);
-      check(
-        repo === items && target.status === "Available",
-        "This collection is closed",
-        409,
-      );
-      await notify(
-        ctx,
-        target.owner,
-        "New offer for " + target.title,
-        "/donation/" + row.id,
-      );
-    }
     return { id: row.id };
   };
 }
@@ -111,6 +105,12 @@ function state(status: string): Command {
         { status: "Cancelled" },
       );
     }
+    if (repo !== items && status === "Withdrawn")
+      check(
+        !Number(t.reservedOffers),
+        "Complete accepted handovers first",
+        409,
+      );
     await repo.update(t.id, { status });
     return success;
   };

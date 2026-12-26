@@ -18,3 +18,11 @@ export const reviews = repository("review", (s) =>
   assignments = repository("assignment", (s) =>
     s.index({ parent: 1 }, { unique: true }),
   );
+
+export const offers = repository("offer", (s) => {
+  s.index({ target: 1, date: -1 });
+  s.index(
+    { owner: 1, parent: 1 },
+    { unique: true, partialFilterExpression: { status: "Pending" } },
+  );
+});

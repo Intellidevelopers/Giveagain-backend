@@ -1,5 +1,38 @@
 import type { Route } from "../../core/routes";
 export const exchangesRoutes: Route[] = [
+  { method: "POST", path: "/offers", action: "offer", access: "member" },
+  {
+    method: "POST",
+    path: "/campaigns/:campaignId/respond",
+    action: "offer",
+    defaults: { source: "campaign" },
+    access: "member",
+  },
+  { method: "GET", path: "/offers", action: "offers", access: "member" },
+  {
+    method: "GET",
+    path: "/offers/:offerId",
+    action: "offer",
+    access: "member",
+  },
+  {
+    method: "PATCH",
+    path: "/offers/:offerId/accept",
+    action: "acceptOffer",
+    access: "member",
+  },
+  {
+    method: "PATCH",
+    path: "/offers/:offerId/decline",
+    action: "declineOffer",
+    access: "member",
+  },
+  {
+    method: "PATCH",
+    path: "/offers/:offerId/withdraw",
+    action: "withdrawOffer",
+    access: "member",
+  },
   {
     method: "POST",
     path: "/donation-requests",

@@ -12,11 +12,17 @@ export async function upload(
   owner: string,
   value: string,
   privateFile: boolean,
+  reader = "",
 ) {
   check(owner, "Please sign in", 401);
   if (value.startsWith(base)) {
     const row = await media.get(value.slice(base.length));
-    check(row.owner === owner && row.private === (privateFile ? "yes" : "no"));
+    check(
+      !reader &&
+        !row.reader &&
+        row.owner === owner &&
+        row.private === (privateFile ? "yes" : "no"),
+    );
     return value;
   }
   check(
@@ -57,6 +63,7 @@ export async function upload(
     {
       storage: providers.cloudinary ? "cloudinary" : "local",
       private: privateFile ? "yes" : "no",
+      reader,
     },
     id,
   );
@@ -76,9 +83,26 @@ export async function storePhotos(b: Row, uid: string) {
 export async function asset(id: string, me: Row) {
   const file = await media.get(id),
     restricted = file.private === "yes";
-  check(!restricted || me.role === "admin" || me.id === file.owner);
+  check(
+    file.reader
+      ? me.id === file.owner || me.id === file.reader
+      : !restricted ||
+          ["admin", "super_admin", "moderator"].includes(me.role) ||
+          me.id === file.owner,
+  );
   if (file.storage === "cloudinary") {
     check(providers.cloudinary, "Cloud storage unavailable", 503);
+    if (file.reader) {
+      const signed = cloud.utils.private_download_url(id, "jpg", {
+        type: "authenticated",
+        expires_at: Math.floor(Date.now() / 1000) + 60,
+      });
+      const response = await fetch(signed, {
+        signal: AbortSignal.timeout(15000),
+      });
+      check(response.ok, "Photo unavailable", 502);
+      return { restricted, buffer: Buffer.from(await response.arrayBuffer()) };
+    }
     return {
       restricted,
       url: restricted

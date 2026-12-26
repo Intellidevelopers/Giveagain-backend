@@ -1,3 +1,4 @@
+import { authorize } from "../modules/admin/access";
 import { Request, Response } from "express";
 import { z } from "zod";
 import { Route } from "./routes";
@@ -28,7 +29,8 @@ export function controller(route: Route, emit: Emit) {
       id = String(Object.values(req.params)[0] || "");
     if (access !== "public") check(ctx.me.id, "Please sign in", 401);
     if (access === "member") check(ctx.me.ready, "Complete your profile");
-    if (access === "admin") check(ctx.me.role === "admin");
+    if (access === "admin")
+      authorize(ctx.me.role, action, req.method === "GET");
     if (
       path.startsWith("/organizations/me") ||
       path.startsWith("/verification/")
@@ -75,10 +77,7 @@ export function controller(route: Route, emit: Emit) {
     if (["conversation", "collection", "review"].includes(action) && !id)
       b.id = b.requestId || b.id;
     if (action === "report") b.id = b.targetId || b.id;
-    if (path.endsWith("/respond") && action === "item") {
-      b.cause = id;
-      delete b.id;
-    }
+
     if (path === "/organizations/invitations/accept") b.title = "Accept";
     if (action === "profile" && path.startsWith("/organizations"))
       check(ctx.me.role === "organization");

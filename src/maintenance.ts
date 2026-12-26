@@ -1,3 +1,4 @@
+import { flush } from "./modules/accounts/mail";
 import mongoose from "mongoose";
 import { Queue, Worker } from "bullmq";
 import { connection } from "./modules/accounts/mail";
@@ -25,13 +26,13 @@ export async function maintain(emit: Emit, now = new Date()) {
       status: { $in: ["Available", "Paused"] },
     };
     for (const row of await repo.list(due, 200)) {
-      const events = await mongoose.connection.transaction(async () => {
+      const batch = await mongoose.connection.transaction(async () => {
         const ctx: Context = { me: {}, sid: "", events: [] };
         const current = await repo.one({ ...due, id: row.id });
-        if (!current.id) return [];
+        if (!current.id) return ctx;
         if (repo === items) {
           if (await requests.count({ parent: row.id, status: "Accepted" }))
-            return [];
+            return ctx;
           const pending = { parent: row.id, status: "Pending" };
           for (const r of await requests.list(pending))
             await notify(
@@ -39,6 +40,7 @@ export async function maintain(emit: Emit, now = new Date()) {
               r.owner,
               "Listing expired · " + row.title,
               "/requests/" + r.id,
+              "expired",
             );
           await requests.bulk(pending, { status: "Cancelled" });
         }
@@ -48,10 +50,12 @@ export async function maintain(emit: Emit, now = new Date()) {
           row.owner,
           "Listing expired · " + row.title,
           "/dashboard",
+          "expired",
         );
-        return ctx.events;
+        return ctx;
       });
-      emit(events);
+      flush(batch);
+      emit(batch.events);
     }
   }
   const upcoming = {
@@ -60,9 +64,9 @@ export async function maintain(emit: Emit, now = new Date()) {
     reminded: { $ne: "yes" },
   };
   for (const row of await collections.list(upcoming, 200)) {
-    const events = await mongoose.connection.transaction(async () => {
+    const batch = await mongoose.connection.transaction(async () => {
       const ctx: Context = { me: {}, sid: "", events: [] };
-      if (!(await collections.count({ ...upcoming, id: row.id }))) return [];
+      if (!(await collections.count({ ...upcoming, id: row.id }))) return ctx;
       await collections.update(row.id, { reminded: "yes" });
       for (const uid of [row.owner, row.donor])
         await notify(
@@ -70,10 +74,12 @@ export async function maintain(emit: Emit, now = new Date()) {
           uid,
           "Collection coming up · " + row.scheduledAt,
           "/requests/" + row.parent,
+          "reminder",
         );
-      return ctx.events;
+      return ctx;
     });
-    emit(events);
+    flush(batch);
+    emit(batch.events);
   }
 }
 export async function schedule(emit: Emit) {

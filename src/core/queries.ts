@@ -1,3 +1,6 @@
+import { audience, privateOffer } from "../modules/exchanges/offers";
+import { offers } from "../modules/exchanges/models";
+import { access } from "../modules/admin/access";
 import { Context, Row, check, pick, safe, profile } from "./contracts";
 import { users, sessions, teams } from "../modules/accounts/models";
 import {
@@ -31,6 +34,18 @@ const publicUser = (u: Row) =>
 const visible = (r: Row) => {
   const row = { ...r };
   delete row.internal;
+  delete row.lastOffer;
+  if (row.kind === "need" || row.kind === "campaign") {
+    row.remaining = String(
+      Math.max(
+        0,
+        Number(row.kind === "need" ? row.quantity : row.required) -
+          Number(row.fulfilled || 0) -
+          Number(row.reservedOffers || 0),
+      ),
+    );
+  }
+  delete row.reservedOffers;
   return row;
 };
 async function sessionList({ sid, me }: Context) {
@@ -46,25 +61,20 @@ const available = { status: { $in: ["Available", "Completed", "Reserved"] } };
 async function workspace(ctx: Context, q: Row) {
   const { me } = ctx,
     uid = me.id,
-    admin = me.role === "admin",
     owner = { owner: uid };
   if (q.view === "auth") return { me: safe(me), rows: [], people: [] };
   const [people, related] = await Promise.all([
-    users.list(admin ? {} : { status: "Active", ready: "yes" }),
-    uid ? requests.list(admin ? {} : { $or: [owner, { donor: uid }] }) : [],
+    users.list({ status: "Active", ready: "yes" }),
+    uid ? requests.list({ $or: [owner, { donor: uid }] }) : [],
   ]);
   const active = people.map((x) => x.id);
-  const catalog = admin
-    ? {}
-    : {
-        $or: [
-          { ...available, owner: { $in: active } },
-          ...(uid
-            ? [owner, { id: { $in: related.map((x) => x.parent) } }]
-            : []),
-        ],
-      };
-  const publicFilter = admin ? {} : published;
+  const catalog = {
+    $or: [
+      { ...available, owner: { $in: active } },
+      ...(uid ? [owner, { id: { $in: related.map((x) => x.parent) } }] : []),
+    ],
+  };
+  const publicFilter = published;
   const parts: Promise<Row[]>[] = [
     items.list(catalog),
     needs.list(catalog),
@@ -76,6 +86,7 @@ async function workspace(ctx: Context, q: Row) {
   if (uid) {
     parts.push(
       teams.list({ $or: [owner, { target: uid }] }),
+      offers.list(audience(uid)),
       saved.list(owner),
       notifications.list(owner, 150),
       sessionList(ctx),
@@ -97,24 +108,14 @@ async function workspace(ctx: Context, q: Row) {
       );
     }
   }
-  if (admin)
-    parts.push(
-      reports.list(),
-      contacts.list(),
-      audits.list({}, 250),
-      settings.list(),
-    );
+
   const rows = [...related, ...(await Promise.all(parts)).flat()].sort((a, b) =>
     b.date.localeCompare(a.date),
   );
   return {
     me: safe(me),
-    people: people.map(admin ? safe : publicUser),
-    rows: [
-      ...new Map(
-        (admin ? rows : rows.map(visible)).map((row) => [row.id, row]),
-      ).values(),
-    ],
+    people: people.map(publicUser),
+    rows: [...new Map(rows.map(visible).map((row) => [row.id, row])).values()],
   };
 }
 export async function read(
@@ -134,16 +135,66 @@ export async function read(
     filter: Query = {},
     map: (r: Row) => Row = admin ? (r) => r : visible,
   ) {
+    if (admin) {
+      if(q.recordId)filter.id=q.recordId;
+      if (q.status)
+        filter[a === "verifications" ? "verified" : "status"] = q.status;
+      if (q.search) {
+        const term = q.search
+          .trim()
+          .slice(0, 80)
+          .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        filter.$or = [
+          "title",
+          "email",
+          "name",
+          "description",
+          "id",
+          "category",
+          "message",
+          "role",
+          "owner",
+        ].map((key) => ({ [key]: { $regex: term, $options: "i" } }));
+      }
+    }
     const [total, rows] = await Promise.all([
       repo.count(filter),
       repo.list(filter, limit, (page - 1) * limit),
     ]);
+    const data=rows.map(map);
+    if(admin && data.length && repo!==users){
+      const ids=[...new Set(data.flatMap(r=>[r.owner,r.donor,r.target]).filter(Boolean))];
+      const parents=data.map(r=>r.parent).filter(Boolean);
+      const [accounts,related]=await Promise.all([
+        ids.length?users.list({id:{$in:ids}}):[],
+        parents.length&&repo===requests?items.list({id:{$in:parents}}):[]
+      ]);
+      const people=new Map(accounts.map(u=>[u.id,u]));
+      const listings=new Map(related.map(item=>[item.id,item]));
+      for(const row of data){
+        const author=people.get(row.owner),item=listings.get(row.parent);
+        if(author){row.authorName=author.name||"Member";row.authorPhoto=author.photo||""}
+        if(row.donor)row.donorName=people.get(row.donor)?.name||"";
+        if(row.target)row.recipientName=people.get(row.target)?.name||"";
+        if(item){row.itemTitle=item.title;row.itemImage=item.images?.split("|")[0]||""}
+      }
+    }
     return {
-      data: rows.map(map),
+      data,
       pagination: { page, limit, total, pages: Math.ceil(total / limit) },
     };
   }
   switch (a) {
+    case "consoleSession":
+      return { id: me.id, name: me.name, email: me.email, ...access(me.role) };
+    case "contacts":
+      return many(contacts);
+    case "pages":
+      return many(content);
+    case "offers":
+      return many(offers, audience(uid));
+    case "offer":
+      return privateOffer(uid, id);
     case "workspace":
       return workspace(ctx, q);
     case "me":
@@ -209,7 +260,7 @@ export async function read(
           };
       Object.assign(filter, pick(q, "category city state condition"));
       if (a === "featured") filter.featured = "Yes";
-      if (q.search)
+      if (!admin && q.search)
         filter.title = {
           $regex: q.search.slice(0, 80).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
           $options: "i",
@@ -240,7 +291,7 @@ export async function read(
     case "incoming":
       return many(requests, { parent: id, donor: uid });
     case "requests":
-      return many(requests);
+      return many(requests, { privateOffer: { $ne: "yes" } });
     case "request":
       return visible(await participant(uid, id));
     case "collection":
@@ -289,6 +340,11 @@ export async function read(
         ...(admin
           ? {
               users: await users.count(),
+              contacts: await contacts.count({ status: "Open" }),
+              verifications: await users.count({
+                role: "organization",
+                verified: "Pending",
+              }),
               reports: await reports.count({ status: "Open" }),
             }
           : {}),

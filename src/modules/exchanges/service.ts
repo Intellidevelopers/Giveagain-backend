@@ -1,3 +1,5 @@
+import { privateOffer, completeOffer } from "./offers";
+import { afterCommit } from "../accounts/mail";
 import { Command, check, pick, success, Row } from "../../core/contracts";
 import { requests, assignments, collections, reviews } from "./models";
 import { items } from "../catalog/models";
@@ -59,6 +61,7 @@ function decision(status: string): Command {
             other.owner,
             "Item allocated",
             "/requests/" + other.id,
+            "declined",
           );
         await requests.bulk(others, { status: "Declined" });
       }
@@ -69,6 +72,11 @@ function decision(status: string): Command {
       donor ? r.owner : r.donor,
       item.title + " · " + status,
       "/requests/" + r.id,
+      status === "Accepted"
+        ? "accepted"
+        : status === "Declined"
+          ? "declined"
+          : "cancelled",
     );
     return { id: r.id, status };
   };
@@ -105,6 +113,7 @@ export const exchangeCommands: Record<string, Command> = {
       item.owner,
       "New request for " + item.title,
       "/requests/" + row.id,
+      "request",
     );
     return { id: row.id };
   },
@@ -114,13 +123,17 @@ export const exchangeCommands: Record<string, Command> = {
   async handover(ctx, b) {
     const r = await participant(ctx.me.id, b.id),
       donor = ctx.me.id === r.donor,
-      t = await items.get(r.parent),
+      t = r.privateOffer
+        ? await privateOffer(ctx.me.id, r.parent)
+        : await items.get(r.parent),
       collection = await collections.get(r.id);
     if (b.side) check(b.side === (donor ? "donor" : "recipient"));
     check(
       r.status === "Accepted" &&
         collection.status !== "Disputed" &&
-        ["Reserved", "Available"].includes(t.status),
+        (r.privateOffer
+          ? t.status === "Accepted"
+          : ["Reserved", "Available"].includes(t.status)),
       "Handover unavailable",
       409,
     );
@@ -135,21 +148,33 @@ export const exchangeCommands: Record<string, Command> = {
     });
     if (done) {
       await assignments.bulk({ parent: r.id }, { status: "Completed" });
-      const remaining = await requests.count({
-        parent: t.id,
-        status: "Accepted",
-      });
-      await items.update(t.id, {
-        lastHandover: r.id,
-        status: t.status === "Reserved" && !remaining ? "Completed" : t.status,
-      });
+      if (r.privateOffer) await completeOffer(t);
+      else {
+        const remaining = await requests.count({
+          parent: t.id,
+          status: "Accepted",
+        });
+        await items.update(t.id, {
+          lastHandover: r.id,
+          status:
+            t.status === "Reserved" && !remaining ? "Completed" : t.status,
+        });
+      }
     }
     await notify(
       ctx,
       donor ? r.owner : r.donor,
       t.title + " · " + (done ? status : "Handover confirmed"),
       "/requests/" + r.id,
+      done ? "completed" : "handover",
     );
+    if (done && ctx.me.alerts !== "Off")
+      afterCommit(ctx, {
+        to: ctx.me.email,
+        intent: "completed",
+        detail: t.title,
+        link: "/requests/" + r.id,
+      });
     return { status };
   },
   async collection(ctx, b) {
@@ -161,6 +186,13 @@ export const exchangeCommands: Record<string, Command> = {
       ...pick(b, "method scheduledAt location notes"),
       ...(b.scheduledAt ? { reminded: "" } : {}),
     });
+    await notify(
+      ctx,
+      r.owner === ctx.me.id ? r.donor : r.owner,
+      "Collection details updated",
+      "/requests/" + r.id,
+      "collection",
+    );
     return { id: r.id };
   },
   async dispute(ctx, b) {
@@ -172,13 +204,18 @@ export const exchangeCommands: Record<string, Command> = {
       r.owner === ctx.me.id ? r.donor : r.owner,
       "Collection disputed",
       "/requests/" + r.id,
+      "dispute",
     );
     return success;
   },
-  async review({ me }, b) {
+  async review(ctx, b) {
+    const { me } = ctx;
     const r = await participant(me.id, b.id);
     check(
-      r.status === "Completed" && /^[1-5]$/.test(b.rating) && b.title?.trim(),
+      !r.privateOffer &&
+        r.status === "Completed" &&
+        /^[1-5]$/.test(b.rating) &&
+        b.title?.trim(),
       "Complete your review",
       400,
     );
@@ -188,6 +225,7 @@ export const exchangeCommands: Record<string, Command> = {
       status: "Published",
       ...pick(b, "title rating"),
     });
+    await notify(ctx, row.target, "New review", "/requests/" + r.id, "review");
     return { id: row.id };
   },
   async editReview({ me }, b) {

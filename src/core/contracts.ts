@@ -1,3 +1,4 @@
+import type { Mail } from "../modules/accounts/templates";
 export type Row = Record<string, string>;
 export class Problem extends Error {
   constructor(
@@ -33,6 +34,6 @@ export const safe = (u: Row) =>
     "id kind date role verified status email ready blocked slug " + personal,
   );
 export type Event = { to: string; name: string; data: Row };
-export type Context = { me: Row; sid: string; events: Event[] };
+export type Context = { me: Row; sid: string; events: Event[]; mail?: Mail[] };
 export type Command = (ctx: Context, input: Row) => Promise<Row>;
 export const success = { ok: "yes" };

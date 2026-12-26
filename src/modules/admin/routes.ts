@@ -1,6 +1,20 @@
 import type { Route } from "../../core/routes";
 export const adminRoutes: Route[] = [
   {
+    method: "GET",
+    path: "/admin/session",
+    action: "consoleSession",
+    access: "admin",
+  },
+  { method: "GET", path: "/admin/needs", action: "needs", access: "admin" },
+  {
+    method: "GET",
+    path: "/admin/contacts",
+    action: "contacts",
+    access: "admin",
+  },
+  { method: "GET", path: "/admin/content", action: "pages", access: "admin" },
+  {
     method: "POST",
     path: "/admin/categories",
     action: "category",

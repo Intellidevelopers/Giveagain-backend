@@ -1,3 +1,4 @@
+import { allowChange, level } from "./access";
 import { Command, pick, check, success, Row } from "../../core/contracts";
 import { Repo } from "../../core/repository";
 import { users, sessions } from "../accounts/models";
@@ -36,7 +37,7 @@ const states: Record<string, string[]> = {
 };
 function publish(repo: Repo): Command {
   return async ({ me }, b) => {
-    check(me.role === "admin");
+    check(level(me.role) === "super_admin");
     check(b.title?.trim() || b.remove, "A title is required", 400);
     const fields = {
       ...pick(b, "title description"),
@@ -75,10 +76,12 @@ export const adminCommands: Record<string, Command> = {
   async moderate(ctx, b) {
     const { me } = ctx;
     check(
-      me.role === "admin" && b.id !== me.id && b.internal?.trim(),
+      b.id !== me.id && b.internal?.trim(),
       "Admin privileges and a reason are required",
     );
     const { row, repo } = await find(b.id, b.kind);
+    check(!row.privateOffer);
+    allowChange(me.role, row, b);
     const fields: Row = pick(b, "internal");
     if (b.status) {
       check(
@@ -108,10 +111,7 @@ export const adminCommands: Record<string, Command> = {
       fields.status = b.status;
     }
     if (b.role) {
-      check(
-        repo === users &&
-          ["admin", "individual", "organization"].includes(b.role),
-      );
+      await sessions.remove({ owner: row.id });
       fields.role = b.role;
     }
     if (b.verified) {
@@ -140,7 +140,14 @@ export const adminCommands: Record<string, Command> = {
       ctx,
       repo === users ? row.id : row.owner,
       "Account update · " + (b.status || b.verified || b.role || "Reviewed"),
-      "/dashboard",
+      b.verified && b.verified !== "Approved" ? "/profile" : "/dashboard",
+      b.verified === "Approved"
+        ? "approved"
+        : b.verified === "Rejected"
+          ? "rejected"
+          : b.verified
+            ? "verification"
+            : "activity",
     );
     return success;
   },

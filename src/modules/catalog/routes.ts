@@ -141,7 +141,8 @@ export const catalogRoutes: Route[] = [
   {
     method: "POST",
     path: "/organization-needs/:needId/respond",
-    action: "item",
+    action: "offer",
+    defaults: { source: "need" },
     access: "member",
   },
   {

@@ -123,7 +123,20 @@ test("permissions, refresh rotation, messages, concurrent allocation and reviews
             .expect(200)
         ).body.id,
       );
-    await notification;
+    const firstNotice = (await notification) as { id: string };
+    for (const id of [firstNotice.id, ""]) {
+      const read = new Promise((resolve) =>
+        socket.once("notification:read", resolve),
+      );
+      await d.a
+        .patch(base + "/notifications/" + (id ? id + "/read" : "read-all"))
+        .send({})
+        .expect(200);
+      expect(await read).toEqual({ id });
+      expect(
+        (await d.a.get(base + "/notifications/unread-count")).body.count,
+      ).toBe(id ? 1 : 0);
+    }
     await b.a.get(base + "/donation-requests/" + ids[0]).expect(403);
     const path = base + "/conversations/" + ids[0] + "/messages";
     for (let i = 0; i < 2; i++)
@@ -164,6 +177,26 @@ test("permissions, refresh rotation, messages, concurrent allocation and reviews
       .post(base + "/reviews")
       .send(review)
       .expect(409);
+    const { testDeliveries } = load("../dist/modules/accounts/mail");
+    const events = testDeliveries.map((x: { intent: string }) => x.intent);
+    expect(events).toEqual(
+      expect.arrayContaining([
+        "verify",
+        "verified",
+        "login",
+        "welcome",
+        "request",
+        "accepted",
+        "declined",
+        "message",
+        "handover",
+        "completed",
+        "review",
+      ]),
+    );
+    expect(events.filter((x: string) => x === "completed")).toHaveLength(2);
+    expect(events.filter((x: string) => x === "message")).toHaveLength(1);
+    expect(events.filter((x: string) => x === "review")).toHaveLength(1);
   } finally {
     socket.close();
   }
@@ -187,6 +220,16 @@ test("organization verification and moderation", async () => {
     .post(base + "/organization-needs")
     .send({ title: "Books", quantity: 10 })
     .expect(200);
+  await admin.a
+    .patch(base + "/admin/verifications/" + org.id)
+    .send({ verified: "Rejected", internal: "Review again" })
+    .expect(200);
+  const { testDeliveries } = load("../dist/modules/accounts/mail");
+  expect(
+    testDeliveries
+      .filter((x: { to: string }) => x.to === "library@example.org")
+      .map((x: { intent: string }) => x.intent),
+  ).toEqual(expect.arrayContaining(["approved", "rejected"]));
 }, 60000);
 test("scheduled expiry and reminders are idempotent", async () => {
   const { maintain } = load("../dist/maintenance");

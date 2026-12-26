@@ -78,10 +78,27 @@ test("API registration and verification via a loopback SMTP inbox", async () => 
     expect(result.body.code).toBeUndefined();
     const code = message.match(/code is (\d{6})/)?.[1];
     expect(code).toBeTruthy();
+    expect(message).toContain("Content-Type: text/html");
+    expect(message).toContain("Content-Type: image/png");
+    expect(message).toContain("Content-ID: <art@giveagain>");
     await api
       .post("/api/v1/auth/verify-email")
       .send({ email, code })
       .expect(200);
+    await expect
+      .poll(() => message.includes("Your email is verified"))
+      .toBe(true);
+    message = "";
+    await api.post("/api/v1/auth/forgot-password").send({ email }).expect(200);
+    const resetCode = message.match(/code is (\d{6})/)?.[1];
+    expect(resetCode).toBeTruthy();
+    await api
+      .post("/api/v1/auth/reset-password")
+      .send({ email, code: resetCode, password: "New-test-password-94" })
+      .expect(200);
+    await expect
+      .poll(() => message.includes("Your password has changed"))
+      .toBe(true);
   } finally {
     smtp.close();
     if (mongoose.connection.name === name)

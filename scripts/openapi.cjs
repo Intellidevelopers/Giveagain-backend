@@ -22,10 +22,11 @@ const shapes = {
   password: "current password",
   profile:
     "name bio phone city state area country interests purpose type privacy representative position website identification documents photo cover ready step alerts",
-  item: "title category description quantity city state area condition collection images notes defects brand cause",
+  item: "title category description quantity city state area condition collection images notes defects brand",
   campaign:
     "title description category city quantity required fulfilled updates expiry images",
-  need: "title description category city quantity expiry priority notes",
+  need: "title description category city quantity expiry priority notes images",
+  offer: "id source title quantity condition collection message images",
   request: "donationId reason use collection message",
   accept: "quantity",
   review: "requestId title rating",

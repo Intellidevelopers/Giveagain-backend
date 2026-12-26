@@ -1,3 +1,4 @@
+import { afterCommit } from "./mail";
 import {
   check,
   Command,
@@ -31,7 +32,8 @@ const permission = (v: string) => {
 };
 export const accountCommands: Record<string, Command> = {
   password: changePassword,
-  async profile({ me }, b) {
+  async profile(ctx, b) {
+    const { me } = ctx;
     const fields = pick(b, personal),
       org = me.role === "organization";
     if (b.ready || me.ready) {
@@ -64,6 +66,8 @@ export const accountCommands: Record<string, Command> = {
         "-" +
         me.id.slice(0, 8);
     await users.update(me.id, fields);
+    if (!me.ready && fields.ready)
+      afterCommit(ctx, { to: me.email, intent: "welcome", link: "/dashboard" });
     return success;
   },
   async revoke({ me }, b) {
@@ -85,7 +89,7 @@ export const accountCommands: Record<string, Command> = {
     );
     if (b.title === "Accept") await teams.update(t.id, { status: "Accepted" });
     else await teams.remove({ id: t.id });
-    await notify(ctx, t.owner, ctx.me.name + " · " + b.title, "/team");
+    await notify(ctx, t.owner, ctx.me.name + " · " + b.title, "/team", "team");
     return success;
   },
   async invite(ctx, b) {
@@ -105,7 +109,13 @@ export const accountCommands: Record<string, Command> = {
       status: "Invited",
       permission: permission(b.permission),
     });
-    await notify(ctx, u.id, "Team invitation from " + me.name, "/memberships");
+    await notify(
+      ctx,
+      u.id,
+      "Team invitation from " + me.name,
+      "/memberships",
+      "team",
+    );
     return { id: row.id };
   },
   async team({ me }, b) {

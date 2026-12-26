@@ -1,3 +1,4 @@
+import { access } from "../admin/access";
 import { Request, Response } from "express";
 import {
   randomBytes,
@@ -12,7 +13,7 @@ import { z } from "zod";
 import { cfg, prod } from "../../config";
 import { check, Row, Context, pick, success } from "../../core/contracts";
 import { users, sessions } from "./models";
-import { send } from "./mail";
+import { send, dispatch, afterCommit } from "./mail";
 const digest = (text: string) =>
   createHmac("sha256", cfg.REFRESH_SECRET).update(text).digest("hex");
 function credentials(password: string) {
@@ -119,6 +120,7 @@ export async function authenticate(
       "Check your login details or verify your email",
       401,
     );
+    if (b.console === "yes") access(user.role);
     if (!user.password.startsWith("$2") && Buffer.byteLength(b.password) <= 72)
       await users.update(
         user.id,
@@ -132,6 +134,12 @@ export async function authenticate(
       device: (req.get("user-agent") || "").slice(0, 400),
     });
     issue(res, s, token);
+    dispatch({
+      to: email,
+      intent: "login",
+      link: "/settings",
+      detail: new Date().toUTCString(),
+    });
     return { ready: user.ready || "" };
   }
   if (action === "verify" || action === "reset") {
@@ -158,6 +166,11 @@ export async function authenticate(
       status: action === "verify" ? "Pending" : "Active",
     });
     if (action === "reset") await sessions.remove({ owner: user.id });
+    dispatch({
+      to: email,
+      intent: action === "reset" ? "password" : "verified",
+      link: action === "reset" ? "/contact" : "/onboarding",
+    });
     return success;
   }
   if (action === "register") {
@@ -190,7 +203,9 @@ export async function authenticate(
   }
   return success;
 }
-export async function changePassword({ me, sid }: Context, b: Row) {
+export async function changePassword(ctx: Context, b: Row) {
+  const { me, sid } = ctx;
+  afterCommit(ctx, { to: me.email, intent: "password", link: "/contact" });
   check(await matches(me, b.current), "Incorrect password");
   await users.update(me.id, { password: await credentials(b.password) });
   await sessions.remove({ owner: me.id, id: { $ne: sid } });

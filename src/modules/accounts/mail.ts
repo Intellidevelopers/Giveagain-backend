@@ -3,42 +3,43 @@ import { cfg, log, providers } from "../../config";
 
 import { mkdir, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-type Mail = { to: string; code: string; intent: string };
+import { renderMail, type Mail } from "./templates";
+import type { Context } from "../../core/contracts";
+export const testDeliveries: Mail[] = [];
 export const testInbox = new Map<string, string>();
 export const connection = providers.redis;
 const transport = providers.transport;
-async function deliver({ to, code, intent }: Mail) {
-  const subject =
-    intent === "reset"
-      ? "Reset your GiveAgain password"
-      : "Verify your GiveAgain email";
-  const text = "Your GiveAgain code is " + code + ". It expires in 15 minutes.";
+async function deliver(data: Mail) {
+  const { to, code } = data;
   if (transport) {
     await transport.sendMail({
       from: "GiveAgain <" + providers.smtp!.auth.user + ">",
       to,
-      subject,
-      text,
+      ...(await renderMail(data, cfg.FRONTEND_URL[0])),
     });
     return;
   }
   if (cfg.NODE_ENV === "test") {
-    testInbox.set(to, code);
+    testDeliveries.push(data);
+    if (code) testInbox.set(to, code);
     return;
   }
   await mkdir("var/mail", { recursive: true, mode: 0o700 });
   await writeFile(
     "var/mail/" + randomUUID() + ".json",
-    JSON.stringify({ to, subject, text }),
+    JSON.stringify({ to, ...(await renderMail(data, cfg.FRONTEND_URL[0])) }),
     { mode: 0o600 },
   );
 }
-const queue = connection ? new Queue<Mail>("mail", { connection }) : null;
+// Keep legacy OTP-only workers from consuming activity jobs during a rolling release.
+const channel = "giveagain-mail-v2";
+const queue = connection ? new Queue<Mail>(channel, { connection }) : null;
 const worker = connection
   ? new Worker<Mail>(
-      "mail",
+      channel,
       async (job) => {
-        if (Date.now() - job.timestamp < 900000) await deliver(job.data);
+        if (!job.data.code || Date.now() - job.timestamp < 900000)
+          await deliver(job.data);
       },
       { connection },
     )
@@ -56,6 +57,18 @@ export async function send(data: Mail) {
       removeOnFail: true,
     });
   else await deliver(data);
+}
+export function dispatch(data: Mail) {
+  void send(data).catch(() =>
+    log.error({ intent: data.intent }, "Unable to dispatch email"),
+  );
+}
+export function afterCommit(ctx: Context, data: Mail) {
+  (ctx.mail ??= []).push(data);
+}
+export function flush(ctx: Context) {
+  for (const data of ctx.mail || []) dispatch(data);
+  ctx.mail = [];
 }
 export async function closeMail() {
   await worker?.close();
